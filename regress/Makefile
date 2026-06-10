@@ -16,7 +16,8 @@ TESTS_LINK = \
 	00-spf_xtoi \
 	12-segfault-in-dns_res_frame_init \
 	14-dns_resconf_search-fqdn \
-	15-dns_ai_nextaf-null-deref
+	15-dns_ai_nextaf-null-deref \
+	21-dns_d_expand-loop
 
 # Tests that include dns.c directly (for access to static functions)
 TESTS_INCLUDE = \
@@ -28,6 +29,7 @@ TESTS = ${TESTS_LINK} ${TESTS_INCLUDE}
 12-segfault-in-dns_res_frame_init: 12-segfault-in-dns_res_frame_init.c
 14-dns_resconf_search-fqdn: 14-dns_resconf_search-fqdn.c
 15-dns_ai_nextaf-null-deref: 15-dns_ai_nextaf-null-deref.c
+21-dns_d_expand-loop: 21-dns_d_expand-loop.c
 
 ${TESTS_LINK}: ../src/dns.c
 ${TESTS_LINK}:
