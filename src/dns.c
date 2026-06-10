@@ -2473,6 +2473,7 @@ invalid:
 size_t dns_d_expand(void *dst, size_t lim, unsigned short src, struct dns_packet *P, int *error) {
 	size_t dstp	= 0;
 	unsigned nptrs	= 0;
+	unsigned short floor	= src;
 	unsigned char len;
 
 	while (src < P->end) {
@@ -2525,8 +2526,26 @@ size_t dns_d_expand(void *dst, size_t lim, unsigned short src, struct dns_packet
 			if (P->end - src < 2)
 				goto toolong;
 
-			src	= ((0x3f & P->data[src + 0]) << 8)
-				| ((0xff & P->data[src + 1]) << 0);
+			{
+				unsigned short ptr = ((0x3f & P->data[src + 0]) << 8)
+					| ((0xff & P->data[src + 1]) << 0);
+
+				/*
+				 * Compression pointers must point strictly
+				 * backward.  The DNS_D_MAXPTRS counter alone
+				 * does not bound the work because it is reset
+				 * after every label (above), so a packet that
+				 * alternates label/pointer can loop forever.
+				 * Requiring a monotonically decreasing target
+				 * guarantees termination while still accepting
+				 * all RFC 1035 backward compression.
+				 */
+				if (ptr >= floor)
+					goto toolong;
+
+				floor	= ptr;
+				src	= ptr;
+			}
 
 			continue;
 		} /* switch() */
@@ -2795,10 +2814,10 @@ int dns_rr_cmp(struct dns_rr *r0, struct dns_packet *P0, struct dns_rr *r1, stru
 		return (r0->section == DNS_S_QD)? -1 : 1;
 	}
 
-	if ((error = dns_any_parse(&any0, r0, P0)))
+	if ((error = dns_any_parse(dns_any_init(&any0, sizeof any0), r0, P0)))
 		return -1;
 
-	if ((error = dns_any_parse(&any1, r1, P1)))
+	if ((error = dns_any_parse(dns_any_init(&any1, sizeof any1), r1, P1)))
 		return 1;
 
 	return dns_any_cmp(&any0, r0->type, &any1, r1->type);
@@ -2849,7 +2868,7 @@ static _Bool dns_rr_i_match(struct dns_rr *rr, struct dns_rr_i *i, struct dns_pa
 		union dns_any rd;
 		int error;
 
-		if ((error = dns_any_parse(&rd, rr, P)))
+		if ((error = dns_any_parse(dns_any_init(&rd, sizeof rd), rr, P)))
 			return 0;
 
 		if (0 != dns_any_cmp(&rd, rr->type, i->data, i->type))
@@ -10073,12 +10092,19 @@ int dns_getaddrinfo(const char *host, const char *serv, const struct addrinfo *h
 	struct dns_resolver *resolver = NULL;
 	struct dns_addrinfo *ai = NULL;
 	struct addrinfo *head = NULL, **tail = &head, *ent;
+	struct addrinfo hints0;
 	int error;
 
 	*res = NULL;
 
 	if (!host)
 		return EAI_NONAME;
+
+	/* hints is optional (may be NULL); dns_ai_open dereferences it. */
+	if (!hints) {
+		memset(&hints0, 0, sizeof hints0);
+		hints = &hints0;
+	}
 
 	/* Create stub resolver using system configuration */
 	resolver = dns_res_stub(dns_opts(), &error);
